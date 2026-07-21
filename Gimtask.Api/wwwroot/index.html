@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gimtask - Bảng Chấm Công</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- FontAwesome for icons -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+
+        .dashboard-header {
+            background-color: #0d6efd;
+            color: white;
+            padding: 2rem 0;
+            margin-bottom: 2rem;
+            border-radius: 0 0 20px 20px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .table-container {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+
+        /* Highlight animation for new rows */
+        @keyframes highlightRow {
+            0% {
+                background-color: #d1e7dd;
+            }
+
+            100% {
+                background-color: transparent;
+            }
+        }
+
+        .new-row {
+            animation: highlightRow 3s ease-out;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Toast Container -->
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100">
+        <div id="liveToast" class="toast align-items-center text-white bg-success border-0" role="alert"
+            aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body" id="toastMessage">
+                    <!-- Message goes here -->
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"
+                    aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Modal -->
+    <div class="modal fade" id="imageModal" tabindex="-1" aria-labelledby="imageModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="imageModalLabel">Hình Ảnh Chấm Công</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img id="modalImage" src="" alt="Hình ảnh chấm công" class="img-fluid rounded"
+                        style="max-height: 80vh;">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="dashboard-header text-center">
+        <h1><i class="fa-solid fa-clock"></i> Bảng Chấm Công Gimtask</h1>
+        <p class="lead">Dữ liệu được cập nhật theo thời gian thực (Real-time)</p>
+    </div>
+
+    <div class="container">
+        <div class="row mb-3 align-items-center">
+            <div class="col-md-8">
+                <div class="input-group">
+                    <span class="input-group-text"><i class="fa-solid fa-calendar"></i> Từ</span>
+                    <input type="date" id="startDate" class="form-control">
+                    <span class="input-group-text">Đến</span>
+                    <input type="date" id="endDate" class="form-control">
+                    <button class="btn btn-primary" id="btnFilter">Lọc</button>
+                    <button class="btn btn-outline-secondary" id="btnSync" title="Kéo lịch sử từ máy chấm công về DB">
+                        <i class="fa-solid fa-cloud-arrow-down"></i> Kéo dữ liệu
+                    </button>
+                </div>
+            </div>
+            <div class="col-md-4 text-end">
+                <button class="btn btn-success" id="btnRefresh">
+                    <i class="fa-solid fa-rotate-right"></i> Làm mới dữ liệu
+                </button>
+            </div>
+        </div>
+
+        <!-- Tabs Navigation -->
+        <ul class="nav nav-tabs mb-3" id="attendanceTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="raw-tab" data-bs-toggle="tab" data-bs-target="#raw" type="button"
+                    role="tab" aria-controls="raw" aria-selected="true">
+                    <i class="fa-solid fa-list"></i> Lịch Sử Chi Tiết
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="summary-tab" data-bs-toggle="tab" data-bs-target="#summary" type="button"
+                    role="tab" aria-controls="summary" aria-selected="false">
+                    <i class="fa-solid fa-user-clock"></i> Chấm Công Tổng Hợp
+                </button>
+            </li>
+        </ul>
+
+        <!-- Tabs Content -->
+        <div class="tab-content" id="attendanceTabsContent">
+            <!-- RAW TAB -->
+            <div class="tab-pane fade show active" id="raw" role="tabpanel" aria-labelledby="raw-tab">
+                <div class="table-container">
+                    <table class="table table-hover table-bordered align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>Mã NV</th>
+                                <th>Họ Tên</th>
+                                <th>Thời Gian Quẹt</th>
+                                <th>Thiết Bị</th>
+                                <th>Hình Thức</th>
+                                <th>Trạng Thái</th>
+                                <th>Hình Ảnh</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendanceData">
+                            <tr>
+                                <td colspan="6" class="text-center text-muted">Đang tải dữ liệu...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <!-- Pagination -->
+                    <div class="d-flex justify-content-between align-items-center mt-3">
+                        <div id="pageInfo" class="text-muted"></div>
+                        <nav>
+                            <ul class="pagination mb-0" id="paginationControls">
+                            </ul>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUMMARY TAB -->
+            <div class="tab-pane fade" id="summary" role="tabpanel" aria-labelledby="summary-tab">
+                <div class="table-container">
+                    <table class="table table-hover table-bordered align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>Mã NV</th>
+                                <th>Họ Tên</th>
+                                <th>Ngày</th>
+                                <th>Giờ Vào</th>
+                                <th>Giờ Ra</th>
+                            </tr>
+                        </thead>
+                        <tbody id="summaryData">
+                            <tr>
+                                <td colspan="6" class="text-center text-muted">Đang tải dữ liệu...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- jQuery -->
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script>
+        // Adjust the API URL if your backend runs on a different port (e.g., https://localhost:7001 or http://localhost:5001)
+        const API_URL = "http://localhost:5000/api/attendance"; // default http port for local testing, modify as needed (or https://localhost:7001)
+
+        function getAuthModeText(mode) {
+            switch (mode) {
+                case 1: return '<span class="badge bg-primary"><i class="fa-solid fa-face-smile"></i> Khuôn mặt</span>';
+                case 2: return '<span class="badge bg-success"><i class="fa-solid fa-fingerprint"></i> Vân tay</span>';
+                case 3: return '<span class="badge bg-info"><i class="fa-solid fa-id-card"></i> Thẻ</span>';
+                case 4: return '<span class="badge bg-dark"><i class="fa-solid fa-door-open"></i> Hệ thống</span>';
+                default: return '<span class="badge bg-secondary">Khác</span>';
+            }
+        }
+
+        function getAttendanceStatusBadge(status) {
+            if (!status) return '<span class="text-muted">--</span>';
+            switch (status.toLowerCase()) {
+                case 'check in':
+                case 'checkin':
+                case '1':
+                    return '<span class="badge bg-success">Check In</span>';
+                case 'check out tạm thời':
+                case 'temporary check out':
+                    return '<span class="badge bg-secondary text-white">Check Out</span>';
+                case 'check out':
+                case 'checkout':
+                case '2':
+                    return '<span class="badge bg-danger">Check Out</span>';
+                case 'break':
+                case 'breakout':
+                case '3':
+                    return '<span class="badge bg-warning text-dark">Break</span>';
+                case 'breakin':
+                case '4':
+                    return '<span class="badge bg-info text-dark">Break In</span>';
+                case 'door unlocked':
+                    return '<span class="badge bg-success text-white"><i class="fa-solid fa-unlock"></i> Door Unlocked</span>';
+                case 'door locked':
+                    return '<span class="badge bg-danger text-white"><i class="fa-solid fa-lock"></i> Door Locked</span>';
+                case 'door open':
+                    return '<span class="badge bg-warning text-dark"><i class="fa-solid fa-door-open"></i> Door Open</span>';
+                case 'door closed':
+                    return '<span class="badge bg-secondary text-white"><i class="fa-solid fa-door-closed"></i> Door Closed</span>';
+                case 'face failed':
+                    return '<span class="badge bg-danger text-white"><i class="fa-solid fa-face-frown"></i> Face Failed</span>';
+                case 'fingerprint failed':
+                    return '<span class="badge bg-danger text-white"><i class="fa-solid fa-fingerprint"></i> Finger Failed</span>';
+                case 'card failed':
+                    return '<span class="badge bg-danger text-white"><i class="fa-solid fa-id-card"></i> Card Failed</span>';
+                default:
+                    return `<span class="badge bg-secondary">${status}</span>`;
+            }
+        }
+
+        function formatDate(dateString) {
+            const d = new Date(dateString);
+            return d.toLocaleString('vi-VN');
+        }
+
+        let currentPage = 1;
+
+        function loadData(page = 1) {
+            currentPage = page;
+            const startDate = $('#startDate').val();
+            const endDate = $('#endDate').val();
+
+            $('#attendanceData').html('<tr><td colspan="6" class="text-center text-muted"><div class="spinner-border spinner-border-sm" role="status"></div> Đang tải dữ liệu...</td></tr>');
+            $('#summaryData').html('<tr><td colspan="6" class="text-center text-muted"><div class="spinner-border spinner-border-sm" role="status"></div> Đang tải dữ liệu...</td></tr>');
+
+            // Load Raw Data
+            $.ajax({
+                url: `/api/attendance?startDate=${startDate}&endDate=${endDate}&page=${page}&pageSize=20`,
+                method: "GET",
+                success: function (response) {
+                    renderTable(response.data, response.currentPage, response.pageSize);
+                    renderPagination(response);
+                },
+                error: function (err) {
+                    $('#attendanceData').html('<tr><td colspan="6" class="text-center text-danger"><i class="fa-solid fa-triangle-exclamation"></i> Lỗi kết nối đến API. Hãy đảm bảo Backend đang chạy.</td></tr>');
+                }
+            });
+
+            // Load Summary Data
+            $.ajax({
+                url: `/api/attendance/summary?startDate=${startDate}&endDate=${endDate}`,
+                method: "GET",
+                success: function (response) {
+                    renderSummaryTable(response);
+                },
+                error: function (err) {
+                    $('#summaryData').html('<tr><td colspan="6" class="text-center text-danger"><i class="fa-solid fa-triangle-exclamation"></i> Lỗi kết nối đến API Summary.</td></tr>');
+                }
+            });
+        }
+
+        function renderTable(data, page, pageSize) {
+            const tbody = $('#attendanceData');
+            tbody.empty();
+
+            if (data && data.length > 0) {
+                let startIndex = (page - 1) * pageSize;
+                data.forEach((item, index) => {
+                    let picHtml = '<span class="text-muted">Không có</span>';
+                    if (item.pictureUrl) {
+                        let finalPicUrl = item.pictureUrl;
+                        if (finalPicUrl.toLowerCase().startsWith('http')) {
+                            finalPicUrl = `/api/attendance/picture?url=${encodeURIComponent(finalPicUrl)}`;
+                        }
+                        picHtml = `<img src="${finalPicUrl}" style="max-height: 40px; border-radius: 4px; cursor: pointer;" onclick="openImageModal('${finalPicUrl}')" onerror="this.outerHTML='<span class=\\'text-muted\\'>Lỗi ảnh từ thiết bị</span>'" alt="Avatar"/>`;
+                    }
+                    
+                    const row = `
+                        <tr>
+                            <td>${startIndex + index + 1}</td>
+                            <td><strong>${item.employeeCode}</strong></td>
+                            <td>${item.employeeName || '<em>Không rõ</em>'}</td>
+                            <td>${formatDate(item.scanTime)}</td>
+                            <td>${item.deviceSerial || 'N/A'}</td>
+                            <td>${getAuthModeText(item.authMode)}</td>
+                            <td>${getAttendanceStatusBadge(item.attendanceStatus)}</td>
+                            <td>${picHtml}</td>
+                        </tr>
+                    `;
+                    tbody.append(row);
+                });
+            } else {
+                tbody.html('<tr><td colspan="6" class="text-center text-muted">Chưa có dữ liệu chấm công.</td></tr>');
+            }
+        }
+
+        function renderPagination(response) {
+            const totalPages = response.totalPages || 1;
+            const current = response.currentPage || 1;
+
+            $('#pageInfo').html(`Tổng cộng: <strong>${response.totalRecords}</strong> lượt quẹt. Trang ${current} / ${totalPages}`);
+
+            const ul = $('#paginationControls');
+            ul.empty();
+
+            // Prev Button
+            ul.append(`<li class="page-item ${current === 1 ? 'disabled' : ''}"><a class="page-link" href="#" onclick="loadData(${current - 1}); return false;">Trang trước</a></li>`);
+
+            ul.append(`<li class="page-item ${current === totalPages || totalPages === 0 ? 'disabled' : ''}"><a class="page-link" href="#" onclick="loadData(${current + 1}); return false;">Trang sau</a></li>`);
+        }
+
+        function openImageModal(imageUrl) {
+            $('#modalImage').attr('src', imageUrl);
+            var imageModal = new bootstrap.Modal(document.getElementById('imageModal'));
+            imageModal.show();
+        }
+
+        function formatSummaryTime(timeString, isMissing) {
+            if (!timeString) {
+                return `<span class="fw-bold text-muted">-</span>`;
+            }
+            if (isMissing) {
+                return `<span class="badge bg-danger" title="Thiếu chấm công">Miss check</span>`;
+            }
+            const d = new Date(timeString);
+            const timeFormatted = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+            return `<span class="fw-bold text-success">${timeFormatted}</span>`;
+        }
+
+        function formatDateOnly(dateString) {
+            const d = new Date(dateString);
+            return d.toLocaleDateString('vi-VN');
+        }
+
+        function renderSummaryTable(data) {
+            const tbody = $('#summaryData');
+            tbody.empty();
+
+            if (data && data.length > 0) {
+                data.forEach((item, index) => {
+                    const row = `
+                        <tr>
+                            <td>${index + 1}</td>
+                            <td><strong>${item.employeeCode}</strong></td>
+                            <td>${item.employeeName || '<em>Không rõ</em>'}</td>
+                            <td>${formatDateOnly(item.date)}</td>
+                            <td>${formatSummaryTime(item.checkIn, item.isMissingCheckIn)}</td>
+                            <td>${formatSummaryTime(item.checkOut, item.isMissingCheckOut)}</td>
+                        </tr>
+                    `;
+                    tbody.append(row);
+                });
+            } else {
+                tbody.html('<tr><td colspan="6" class="text-center text-muted">Không có dữ liệu chấm công.</td></tr>');
+            }
+        }
+
+        $(document).ready(function () {
+            // Set default date to today
+            const today = new Date().toISOString().split('T')[0];
+            $('#startDate').val(today);
+            $('#endDate').val(today);
+
+            loadData(1);
+
+            $('#btnFilter').click(function () {
+                loadData(1);
+            });
+
+            $('#btnSync').click(function () {
+                const startDate = $('#startDate').val();
+                const endDate = $('#endDate').val();
+
+                if (!startDate || !endDate) return;
+
+                const btn = $(this);
+                const originalHtml = btn.html();
+                btn.html('<span class="spinner-border spinner-border-sm"></span> Đang kéo...').prop('disabled', true);
+
+                // Build start/end time for the selected date range (local time to UTC string)
+                const startDateTime = startDate + "T00:00:00";
+                const endDateTime = endDate + "T23:59:59";
+
+                $.ajax({
+                    url: "/api/attendance/sync-history",
+                    method: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify({
+                        startTime: startDateTime,
+                        endTime: endDateTime
+                    }),
+                    success: function (res) {
+                        alert(res.message);
+                        loadData(1); // Reload table after sync
+                    },
+                    error: function (err) {
+                        alert("Lỗi khi kéo dữ liệu: " + err.responseText);
+                    },
+                    complete: function () {
+                        btn.html(originalHtml).prop('disabled', false);
+                    }
+                });
+            });
+
+            $('#btnRefresh').click(function () {
+                loadData(currentPage);
+            });
+
+            // SignalR Connection
+            const connection = new signalR.HubConnectionBuilder()
+                .withUrl("/hubs/attendance")
+                .withAutomaticReconnect()
+                .build();
+
+            connection.on("ReceiveNewAttendance", function (log) {
+                // Show Toast Notification
+                const toast = new bootstrap.Toast(document.getElementById('liveToast'));
+                $('#toastMessage').html(`<strong>${log.employeeName || 'Nhân viên'}</strong> vừa điểm danh thành công!`);
+                toast.show();
+
+                // Format Time
+                const date = new Date(log.scanTime);
+                const formattedTime = date.toLocaleString('vi-VN');
+
+                // Check if current filter includes today and we are on page 1
+                const startDate = $('#startDate').val();
+                const endDate = $('#endDate').val();
+                const todayStr = new Date().toISOString().split('T')[0];
+                const includesToday = todayStr >= startDate && todayStr <= endDate;
+
+                if (includesToday && currentPage === 1) {
+                    // Create new row HTML with animation class
+                    const rowHtml = `
+                        <tr class="new-row">
+                            <td><span class="badge bg-warning text-dark">MỚI</span></td>
+                            <td><strong>${log.employeeCode}</strong></td>
+                            <td>${log.employeeName || '<em>Không rõ</em>'}</td>
+                            <td>${formattedTime}</td>
+                            <td>${log.deviceSerial}</td>
+                            <td>${getAuthModeText(log.authMode)}</td>
+                            <td>${getAttendanceStatusBadge(log.attendanceStatus)}</td>
+                        </tr>
+                    `;
+
+                    // Prepend to table and remove empty state if exists
+                    const tbody = $('#attendanceData');
+                    if (tbody.find('td').attr('colspan') == '6') {
+                        tbody.empty();
+                    }
+                    tbody.prepend(rowHtml);
+
+                    // Remove last row if we exceed 20 rows (PageSize)
+                    if (tbody.children('tr').length > 20) {
+                        tbody.children('tr').last().remove();
+                    }
+
+                    setTimeout(() => {
+                        tbody.find('.new-row').removeClass('new-row');
+                    }, 3000);
+                }
+            });
+
+            connection.start().then(function () {
+                console.log("SignalR Connected!");
+            }).catch(function (err) {
+                console.error("SignalR Connection Error: ", err);
+            });
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+
+</html>
